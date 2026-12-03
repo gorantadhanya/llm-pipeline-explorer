@@ -342,6 +342,7 @@
 
     /* WHAT THIS DOES: Creates an empty chart area with an exact height of 520px */
     .chart-area {
+      width: 100%;
       height: 520px;
       background-color: #f8fafc;
       border: 2px dashed #cbd5e1;
@@ -354,6 +355,14 @@
       font-weight: 500;
       box-sizing: border-box;
       overflow: hidden;
+      position: relative;
+    }
+
+    /* WHAT THIS DOES: Switches the chart container to normal block layout once a 3D plot is drawn */
+    .chart-area.chart-active {
+      display: block;
+      background-color: #ffffff;
+      border: 1px solid #e2e8f0;
     }
 
     /* WHAT THIS DOES: Styles the Closest Pairs table under the chart */
@@ -1028,70 +1037,103 @@ Share prices fell sharply.</textarea>
       return coords3D;
     }
 
+    // WHAT THIS DOES: Shortens a long sentence so its label fits neatly on the 3D chart.
+    function shortenLabel(text, maxLength = 22) {
+      return text.length > maxLength ? text.slice(0, maxLength - 1) + '…' : text;
+    }
+
     // WHAT THIS DOES: Renders the 3D scatter plot of sentence embeddings, highlighting a custom sentence if provided.
     function render3DScatterPlot(sentences, coords3D, highlightIndex = -1) {
       if (typeof Plotly === 'undefined') {
-        chartContainer.innerHTML = '<div style="color: #64748b;">Plotly library unavailable</div>';
+        chartContainer.classList.remove('chart-active');
+        chartContainer.innerHTML = '<div style="color: #64748b;">Plotly library is still loading or unavailable. Please check your internet connection and try again.</div>';
         return;
       }
 
-      chartContainer.style.border = 'none';
+      // Clear placeholder text and switch from flex centering to full-width block layout
+      if (!chartContainer.classList.contains('chart-active')) {
+        chartContainer.innerHTML = '';
+        chartContainer.classList.add('chart-active');
+      }
 
-      const xValues = coords3D.map(point => point[0]);
-      const yValues = coords3D.map(point => point[1]);
-      const zValues = coords3D.map(point => point[2]);
-
-      // Regular points are standard size, the custom sentence is rendered as a bigger orange dot
-      const markerSizes = sentences.map((_, idx) => idx === highlightIndex ? 15 : 7);
-      const markerColors = sentences.map((_, idx) => {
-        if (idx === highlightIndex) {
-          return '#f97316'; // Bright orange for the user's custom word/sentence
+      // Split regular sentences and the highlighted custom sentence into separate traces for clean styling
+      const baseIndices = [];
+      sentences.forEach((_, idx) => {
+        if (idx !== highlightIndex) {
+          baseIndices.push(idx);
         }
-        return `hsl(${(idx * 45) % 360}, 75%, 45%)`;
       });
 
-      const textLabels = sentences.map((_, idx) => idx === highlightIndex ? '★ [You]' : `S${idx + 1}`);
-
-      const trace = {
-        x: xValues,
-        y: yValues,
-        z: zValues,
-        mode: 'markers+text',
-        type: 'scatter3d',
-        text: textLabels,
-        hovertext: sentences.map((sentence, idx) => {
-          const header = idx === highlightIndex ? '<b>Your Custom Input:</b>' : `<b>Sentence ${idx + 1}:</b>`;
-          return `${header}<br>${sentence}`;
-        }),
-        hoverinfo: 'text',
-        textposition: 'top center',
-        textfont: {
-          size: sentences.map((_, idx) => idx === highlightIndex ? 13 : 11),
-          color: sentences.map((_, idx) => idx === highlightIndex ? '#c2410c' : '#1e293b')
-        },
-        marker: {
-          size: markerSizes,
-          color: markerColors,
-          opacity: 0.95
+      const traces = [
+        {
+          name: 'Sentences',
+          x: baseIndices.map(idx => coords3D[idx][0]),
+          y: baseIndices.map(idx => coords3D[idx][1]),
+          z: baseIndices.map(idx => coords3D[idx][2]),
+          mode: 'markers+text',
+          type: 'scatter3d',
+          text: baseIndices.map(idx => `${idx + 1}. ${shortenLabel(sentences[idx])}`),
+          hovertext: baseIndices.map(idx => `<b>Sentence ${idx + 1}:</b><br>${sentences[idx]}`),
+          hoverinfo: 'text',
+          textposition: 'top center',
+          textfont: { size: 11, color: '#1e293b' },
+          marker: {
+            size: 7,
+            color: baseIndices.map(idx => `hsl(${(idx * 45) % 360}, 75%, 45%)`),
+            opacity: 0.95
+          }
         }
-      };
+      ];
+
+      if (highlightIndex >= 0 && highlightIndex < sentences.length) {
+        traces.push({
+          name: 'Your input',
+          x: [coords3D[highlightIndex][0]],
+          y: [coords3D[highlightIndex][1]],
+          z: [coords3D[highlightIndex][2]],
+          mode: 'markers+text',
+          type: 'scatter3d',
+          text: [`★ ${shortenLabel(sentences[highlightIndex])}`],
+          hovertext: [`<b>Your Custom Input:</b><br>${sentences[highlightIndex]}`],
+          hoverinfo: 'text',
+          textposition: 'top center',
+          textfont: { size: 13, color: '#c2410c' },
+          marker: {
+            size: 14,
+            color: '#f97316',
+            opacity: 1
+          }
+        });
+      }
 
       const layout = {
         autosize: true,
-        height: 520,
-        margin: { l: 0, r: 0, b: 0, t: 0 },
+        width: chartContainer.clientWidth || undefined,
+        height: 518,
+        margin: { l: 0, r: 0, b: 0, t: 10 },
+        showlegend: highlightIndex >= 0,
+        legend: { x: 0.02, y: 0.98, bgcolor: 'rgba(255,255,255,0.85)' },
         scene: {
-          xaxis: { title: 'X', showbackground: true, backgroundcolor: '#f8fafc' },
-          yaxis: { title: 'Y', showbackground: true, backgroundcolor: '#f8fafc' },
-          zaxis: { title: 'Z', showbackground: true, backgroundcolor: '#f8fafc' },
+          dragmode: 'orbit',
+          xaxis: { title: 'PCA 1', showbackground: true, backgroundcolor: '#f8fafc', gridcolor: '#e2e8f0' },
+          yaxis: { title: 'PCA 2', showbackground: true, backgroundcolor: '#f8fafc', gridcolor: '#e2e8f0' },
+          zaxis: { title: 'PCA 3', showbackground: true, backgroundcolor: '#f8fafc', gridcolor: '#e2e8f0' },
           camera: {
             eye: { x: 1.6, y: 1.6, z: 1.3 }
           }
         }
       };
 
-      Plotly.react('chartContainer', [trace], layout, { responsive: true, displayModeBar: false });
+      Plotly.react(chartContainer, traces, layout, { responsive: true, displayModeBar: true, displaylogo: false });
+      Plotly.Plots.resize(chartContainer);
     }
+
+    // WHAT THIS DOES: Keeps the 3D chart sized properly if the user resizes their browser window.
+    window.addEventListener('resize', function () {
+      if (chartContainer.classList.contains('chart-active') && typeof Plotly !== 'undefined') {
+        Plotly.Plots.resize(chartContainer);
+      }
+    });
 
     // WHAT THIS DOES: Finds the 5 most similar sentence pairs based on cosine similarity of their full number lists.
     function displayTopClosestPairs(sentences, fullEmbeddings) {
